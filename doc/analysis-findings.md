@@ -1,7 +1,10 @@
 # Analysis findings
 
 First full run of the Nix analysis suite (`nix/README.md`) over SMCRoute
-3.0.0-dev at 25c8d7e, x86_64-linux. No source was changed; this is a list
+3.0.0-dev at 25c8d7e, x86_64-linux.  **Update: B1 to B5, B9 and B14 are
+now fixed (see "Fixes applied"), with regression tests in `test/mixed.sh`
+and replay seeds in `nix/analysis/fuzz/gen_seeds.py`.** No source was
+changed at the time of the original listing; this is a list
 to decide from.
 
 Reproduce everything with:
@@ -54,6 +57,7 @@ group) can feed the config parser and IPC.
 | B2 | `src/mcgroup.c:360-376` | fuzz_conf, fuzz_ipc | An `mgroup` with a short prefix joins every group in the range, one at a time; the daemon stops responding, also to SIGTERM | Medium |
 | B3 | `src/inet.c:300` | UBSan, clang-analyzer | `1 << (max_len - len)` shifts an `int` by up to 128 bits for IPv6 prefixes of /96 or shorter | Low |
 | B4 | `src/smcroutectl.c:488` | gcc -fanalyzer | `smcroutectl -b` dereferences NULL on an input line that starts with a NUL byte | Low |
+| B14 | `src/kern.c:246` | manual, recvmsg(2) | `kern_recv()` never checks `MSG_TRUNC`: on BSD the full datagram length is returned for a truncated receive, so `result` can exceed the 2048-byte buffer and the packet parsers bound their reads by it.  Linux returns the copied length (verified empirically), so there it only means a truncated packet is parsed as complete | Low (Medium on BSD) |
 
 ### B1: mixed-family mroute aborts the daemon
 
@@ -104,6 +108,27 @@ size in 64 bits and reject what exceeds the limit.
 
 `chomp()` returns NULL for an empty string and `batch()` uses the result
 unchecked. Fix: `if (!ptr || ptr[0] == '#') continue;`.
+
+## Fixes applied
+
+Applied as one small series after the listing above; each is guarded by
+`test/mixed.sh` (config verify, live IPC, batch mode) and by replay seeds
+in `nix/analysis/fuzz/gen_seeds.py` (`b1-family`, `b2-range`), which
+`checks.fuzz-replay` runs on every build.
+
+| Fix | Where | What |
+|-----|-------|------|
+| B1 | `src/conf.c` | `conf_mgroup()` and `conf_mroute()` reject a source whose address family differs from the group's, with a warning |
+| B2 | `src/inet.c`, `src/inet.h`, `src/conf.c`, `src/mcgroup.c` | `inet_iter_init()` refuses ranges wider than `INET_RANGE_MAX` (4096 addresses) with `ERANGE`; `conf_mgroup()` refuses a source/group range product wider than that, also in verify mode; `mcgroup_action()` no longer ignores `inet_iter_init()`'s return |
+| B3 | `src/inet.c` | `inet_prefix_count()` computes the range size with a guarded 64-bit shift; the old `1 << (max_len - len)` was undefined for IPv6 prefixes shorter than /97 |
+| B4 | `src/smcroutectl.c` | `batch()` skips a line for which `chomp()` returns NULL |
+| B5 | `src/inet.c` | `inet_netaddr()` returns `EINVAL` with the address unfiltered instead of asserting on an out-of-range prefix length |
+| B9 | `src/conf.c` | the `WARN()` macro now also counts an error when called over IPC (`conf == NULL`), so `smcroutectl` reports the daemon's rejection instead of exit 0; file parsing stays lenient (a warning does not stop the daemon) and verify mode is unchanged |
+| B14 | `src/kern.c` | `kern_recv()` drops the packet with `EMSGSIZE` when `recvmsg()` sets `MSG_TRUNC` |
+
+The 10-minute follow-up fuzz run over the fixed tree (233,703 conf
+execs) found no crashes and no hangs, and a fix attempt that reintroduced
+a too-wide shift was itself caught by the fuzzer before it was committed.
 
 ## Likely and latent issues
 
