@@ -357,11 +357,19 @@ int mcgroup_action(int cmd, const char *ifname, inet_addr_t *source, int src_len
 	while ((mcg->iface = match_valid_iface(ifname, &state))) {
 		struct inet_iter siter;
 
-		inet_iter_init(&siter, &mcg->source, mcg->src_len);
+		if (inet_iter_init(&siter, &mcg->source, mcg->src_len)) {
+			smclog(LOG_WARNING, "Cannot %s (%s,%s) on %s: %s",
+			       cmd ? "join" : "leave", src, grp, ifname, strerror(errno));
+			continue;
+		}
 		while (inet_iterator(&siter, &mcg->source)) {
 			struct inet_iter giter;
 
-			inet_iter_init(&giter, &mcg->group, mcg->len);
+			if (inet_iter_init(&giter, &mcg->group, mcg->len)) {
+				smclog(LOG_WARNING, "Cannot %s (%s,%s) on %s: %s",
+				       cmd ? "join" : "leave", src, grp, ifname, strerror(errno));
+				break;
+			}
 			while (inet_iterator(&giter, &mcg->group)) {
 				if (!cmd) {
 					struct mcgroup *kmcg;

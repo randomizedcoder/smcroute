@@ -180,6 +180,14 @@ int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group
 	if (!src_len)
 		src_len = len_max;
 
+	/* Each address in a joined range is a kernel call; the product of
+	 * the source and group ranges bounds the number of joins. */
+	if (inet_prefix_count(len_max, grp_len) * inet_prefix_count(len_max, src_len) > INET_RANGE_MAX) {
+		WARN("join: Range (%s,%s) too wide, max %u addresses",
+		     source ? source : "*", group, INET_RANGE_MAX);
+		goto done;
+	}
+
 	if (!conf_vrfy) {
 		if (cmd)
 			mroute_ensure_vif(iif);

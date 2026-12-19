@@ -54,6 +54,12 @@ struct inet_iter {
 	uint32_t    num;
 };
 
+/* Refuse to iterate ranges wider than this: each address in a joined
+ * range is one kernel call, so a wide range wedges the daemon.  A /24
+ * group range, the widest tested use, is 256 addresses. */
+#define INET_RANGE_SHIFT 12
+#define INET_RANGE_MAX  (1 << INET_RANGE_SHIFT)	/* 4096 */
+
 void                 inet_addr_set  (inet_addr_t *addr, const struct in_addr *ina);
 struct in_addr      *inet_addr_get  (inet_addr_t *addr);
 
@@ -75,6 +81,7 @@ int                  is_multicast   (inet_addr_t *addr);
 int                  is_anyaddr     (inet_addr_t *addr);
 int                  is_linklocal_mcast(inet_addr_t *addr);
 
+uint64_t             inet_prefix_count(int len_max, int len);
 int                  inet_iter_init (struct inet_iter *iter, inet_addr_t *addr, int len);
 int                  inet_iterator  (struct inet_iter *iter, inet_addr_t *addr);
 
