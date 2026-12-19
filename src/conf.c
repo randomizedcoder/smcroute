@@ -61,15 +61,16 @@
 
 #define MAX_INCLUDE_DEPTH 8
 
-#define WARN(fmt, args...) do {						\
-	if (conf)							\
+#define WARN(fmt, args...) do {							\
+	if (conf)								\
 		smclog(LOG_WARNING, "%s line %zu: " fmt, conf->file,	\
-		       conf->lineno, ##args);				\
-	else								\
-		smclog(LOG_WARNING, "ipc: " fmt, ##args);		\
-	if (conf_vrfy)							\
-		rc++;							\
-	} while (0)
+		       conf->lineno, ##args);					\
+	else									\
+		smclog(LOG_WARNING, "ipc: " fmt, ##args);			\
+	/* count errors for .conf verify and for IPC error replies */	\
+	if (conf_vrfy || !conf)							\
+		rc++;									\
+} while (0)
 
 /* Used only for verifying .conf files */
 static int conf_vrfy_vif;
