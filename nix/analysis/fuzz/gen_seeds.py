@@ -59,6 +59,24 @@ mroute from nosuch0 group 225.3.2.1 to fz1 nosuch1
 include /etc/smcroute.d/*.conf
 """,
     "continuation": "mroute from fz0 \\\n  group 225.1.2.3 \\\n  to fz1 # trailing\n",
+
+    # Analysis findings B1-B3: used to abort the daemon (mixed
+    # families), wedge it (wide join ranges) and trip UBSan (1 << 127);
+    # they must now only log a warning and parse clean.
+    "b1-family": """\
+phyint fz0 enable
+phyint fz1 enable
+mgroup from fz0 source 10.0.0.9 group ff2e::42
+mroute from fz0 source 10.0.0.9 group ff2e::42 to fz1
+mroute from fz0 source fc00::1 group 232.1.2.3 to fz1
+""",
+    "b2-range": """\
+phyint fz0 enable
+mgroup from fz0 group 225.1.0.0/8
+mgroup from fz0 source 10.0.0.0/24 group 225.1.2.0/24
+mgroup from fz0 group ff2e::/1
+mgroup from fz0 group ff2e::/96
+""",
 }
 
 
