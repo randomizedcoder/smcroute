@@ -60,9 +60,7 @@ include /etc/smcroute.d/*.conf
 """,
     "continuation": "mroute from fz0 \\\n  group 225.1.2.3 \\\n  to fz1 # trailing\n",
 
-    # Analysis findings B1-B3: used to abort the daemon (mixed
-    # families), wedge it (wide join ranges) and trip UBSan (1 << 127);
-    # they must now only log a warning and parse clean.
+    # Config parser regression inputs for mixed families and join limits.
     "b1-family": """\
 phyint fz0 enable
 phyint fz1 enable
