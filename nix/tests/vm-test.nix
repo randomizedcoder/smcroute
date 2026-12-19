@@ -61,7 +61,9 @@ let
           ./configure --prefix= --with-systemd="$PWD/_units" \
             CFLAGS=${lib.escapeShellArg cflags} LDFLAGS=${lib.escapeShellArg ldflags}
           make -j"$NIX_BUILD_CORES"
-          make -C test mrthold
+          # Build every Automake check program while a compiler is available.
+          # The VM runs the tests and checks their runtime dependencies.
+          make -C test check TESTS= check_SCRIPTS=
           runHook postBuild
         '';
         installPhase = ''
