@@ -175,6 +175,10 @@ int conf_mgroup(struct conf *conf, int cmd, char *iif, char *source, char *group
 			WARN("join: Invalid multicast source: %s", source);
 			goto done;
 		}
+		if (src.ss_family != family) {
+			WARN("join: Source %s is not the same address family as the group", source);
+			goto done;
+		}
 	} else
 		inet_anyaddr(family, &src);
 	if (!src_len)
@@ -295,6 +299,10 @@ int conf_mroute(struct conf *conf, int cmd, char *iif, char *source, char *group
 
 		if (inet_str2addr(source, &mroute.source)) {
 			WARN("mroute: Invalid source address: %s", source);
+			goto done;
+		}
+		if (mroute.source.ss_family != family) {
+			WARN("mroute: Source %s is not the same address family as the group", source);
 			goto done;
 		}
 	} else {
