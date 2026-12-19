@@ -54,11 +54,9 @@ struct inet_iter {
 	uint32_t    num;
 };
 
-/* Refuse to iterate ranges wider than this: each address in a joined
- * range is one kernel call, so a wide range wedges the daemon.  A /24
- * group range, the widest tested use, is 256 addresses. */
+/* Maximum source/group combinations per joined interface and directive. */
 #define INET_RANGE_SHIFT 12
-#define INET_RANGE_MAX  (1 << INET_RANGE_SHIFT)	/* 4096 */
+#define INET_RANGE_MAX  (1U << INET_RANGE_SHIFT)	/* 4096 */
 
 void                 inet_addr_set  (inet_addr_t *addr, const struct in_addr *ina);
 struct in_addr      *inet_addr_get  (inet_addr_t *addr);
@@ -69,13 +67,15 @@ struct sockaddr_in6 *inet_addr6_get (inet_addr_t *addr);
 #endif
 
 void                 inet_anyaddr   (sa_family_t family, inet_addr_t *addr);
-inet_addr_t          inet_netaddr   (inet_addr_t *addr, int len);
+int                  inet_netaddr   (inet_addr_t *addr, int len, inet_addr_t *net);
 
 int                  inet_addr_cmp  (inet_addr_t *a, inet_addr_t *b);
 uint16_t             inet_cksum     (const void *buf, size_t len);
 
 const char          *inet_addr2str  (inet_addr_t *addr, char *str, size_t len);
 int                  inet_str2addr  (const char *str, inet_addr_t *addr);
+
+int                  inet_parse_prefix(const char *text, inet_addr_t *addr, int *len);
 
 int                  is_multicast   (inet_addr_t *addr);
 int                  is_anyaddr     (inet_addr_t *addr);

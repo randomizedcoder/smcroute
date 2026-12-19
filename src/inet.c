@@ -90,31 +90,21 @@ void inet_anyaddr(sa_family_t family, inet_addr_t *addr)
 	sin->sin_addr.s_addr = htonl(INADDR_ANY);
 }
 
-inet_addr_t inet_netaddr(inet_addr_t *addr, int len)
+int inet_netaddr(inet_addr_t *addr, int len, inet_addr_t *net)
 {
-	inet_addr_t net = *addr;
+	int max_len = inet_max_len(addr);
 	uint32_t bits;
-	int max_len;
 
-	assert(addr);
-#ifdef HAVE_IPV6_MULTICAST_HOST
-	if (addr->ss_family == AF_INET6)
-		max_len = 128;
-	else
-#endif
-		max_len = 32;
 	if (len < 1 || len > max_len) {
-		/* Programming error: callers validate prefix lengths against
-		 * the address's own family.  Return the address unfiltered and
-		 * let the caller's comparison fail rather than abort. */
 		errno = EINVAL;
-		return net;
+		return -1;
 	}
+	*net = *addr;
 	bits = max_len - len;
 
 #ifdef HAVE_IPV6_MULTICAST_HOST
 	if (addr->ss_family == AF_INET6) {
-		struct sockaddr_in6 *sin6 = inet_addr6_get(&net);
+		struct sockaddr_in6 *sin6 = inet_addr6_get(net);
 		struct in6_addr s6 = sin6->sin6_addr;
 		uint32_t pos = 3;
 
@@ -128,12 +118,12 @@ inet_addr_t inet_netaddr(inet_addr_t *addr, int len)
 	} else
 #endif
 	{
-		struct in_addr *ina = inet_addr_get(&net);
+		struct in_addr *ina = inet_addr_get(net);
 
 		ina->s_addr = htonl(ntohl(ina->s_addr) & ((0xffffffffU << bits) & 0xffffffffU));
 	}
 
-	return net;
+	return 0;
 }
 
 int inet_addr_cmp(inet_addr_t *a, inet_addr_t *b)
@@ -239,6 +229,37 @@ int inet_str2addr(const char *str, inet_addr_t *addr)
 	return 0;
 }
 
+/* Parse without modifying the text, which may be queued for a later retry. */
+int inet_parse_prefix(const char *text, inet_addr_t *addr, int *len)
+{
+	char host[INET_ADDRSTR_LEN];
+	size_t n = strcspn(text, "/");
+	int prefix = 0;
+
+	if (n >= sizeof(host))
+		return -1;
+	memcpy(host, text, n);
+	host[n] = 0;
+	if (inet_str2addr(host, addr))
+		return -1;
+
+	if (text[n]) {
+		const char *p = text + n + 1;
+
+		if (!*p)
+			return -1;
+		for (; *p; p++) {
+			if (*p < '0' || *p > '9')
+				return -1;
+			prefix = 10 * prefix + (*p - '0');
+			if (prefix > inet_max_len(addr))
+				return -1;
+		}
+	}
+	*len = text[n] ? prefix : inet_max_len(addr);
+	return 0;
+}
+
 int is_multicast(inet_addr_t *addr)
 {
 	struct sockaddr_in *sin = (struct sockaddr_in *)addr;
@@ -307,12 +328,7 @@ int inet_iter_init(struct inet_iter *iter, inet_addr_t *addr, int len)
 	if (!iter)
 		return errno = EINVAL;
 
-#ifdef HAVE_IPV6_MULTICAST_HOST
-	if (addr->ss_family == AF_INET6)
-		max_len = 128;
-	else
-#endif
-	max_len = 32;
+	max_len = inet_max_len(addr);
 	count = inet_prefix_count(max_len, len);
 	if (!count) {
 		iter->num = 0;
@@ -323,9 +339,12 @@ int inet_iter_init(struct inet_iter *iter, inet_addr_t *addr, int len)
 		return errno = ERANGE;
 	}
 
+	if (inet_netaddr(addr, len, &iter->addr)) {
+		iter->num = 0;
+		return errno;
+	}
 	iter->orig = *addr;
 	iter->len  = len;
-	iter->addr = inet_netaddr(addr, len);
 	iter->num  = (uint32_t)count;
 
 	return 0;
@@ -337,8 +356,9 @@ int inet_iterator(struct inet_iter *iter, inet_addr_t *addr)
 		errno = EINVAL;
 		return 0;
 	}
-	if (iter->num-- == 0)
+	if (!iter->num)
 		return 0;
+	iter->num--;
 
 	*addr = iter->addr;		/* prepared already */
 

@@ -15,46 +15,73 @@ ip addr add 2001:1::1/64 dev a1
 ip addr add 2001:2::1/64 dev a2
 ip -br a
 
-print "Phase 1: Verify rejects mixed families and wide ranges ..."
-cat <<EOF > "/tmp/$NM/conf"
-phyint a1 enable
-phyint a2 enable
+conf="/tmp/$NM/conf"
+sock="/tmp/$NM/sock"
 
-mgroup from a1 source 10.0.0.9 group ff2e::42
-mroute from a1 source 10.0.0.9 group ff2e::42 to a2
-mgroup from a1 group 225.1.0.0/8
-EOF
-cat "/tmp/$NM/conf"
+verify()
+{
+	expected=$1
+	shift
+	printf '%s\n' "phyint a1 enable" "phyint a2 enable" "$@" > "$conf"
+	rc=0
+	../src/smcrouted -N -F "$conf" -l info || rc=$?
+	[ "$rc" -eq "$expected" ] || FAIL "Expected $expected, got $rc for $*"
+}
 
-../src/smcrouted -N -F "/tmp/$NM/conf" -l info
-rc=$?
-echo "Return code: $rc"
-[ $rc -eq 78 ] || FAIL "Expected rc 78, got $rc"
+print "Check each directive independently in verify mode ..."
+verify 78 "mgroup from a1 source 10.0.0.9 group ff2e::42"
+verify 78 "mroute from a1 source 2001:db8::9 group 232.1.2.3 to a2"
+verify 78 "mgroup from a1 group ff2e::/115"
+verify 78 "mgroup from a1 group 225.0.0.0/0"
+verify 78 "mgroup from a1 source 10.0.0.0/0 group 232.1.2.3"
+verify 78 "mgroup from a1 source 10.0.0.0/25 group 232.1.2.0/26"
+verify 78 "mgroup from future0 group 225.0.0.0/19"
+verify 78 "mroute from future0 source 10.0.0.9 group ff2e::42 to a2"
+verify 78 "mroute from a1 source 10.0.0.9/65568 group 232.1.2.3 to a2"
+printf '%s\n' "mgroup from a1 group 225.0.0.0/19" > "/tmp/$NM/included"
+verify 78 "include /tmp/$NM/included"
 
-print "Phase 2: Daemon survives mixed-family and wide IPC commands ..."
-cat <<EOF > "/tmp/$NM/conf"
-phyint a1 enable
-phyint a2 enable
-EOF
-../src/smcrouted -f "/tmp/$NM/conf" -n -N -P "/tmp/$NM/pid" -l debug -u "/tmp/$NM/sock" &
+# Verify the inclusive limit without performing thousands of kernel joins.
+verify 0 "mgroup from a1 group 225.0.0.0/20"
+verify 0 "mgroup from a1 group ff2e::/116"
+verify 0 "mgroup from a1 source 10.0.0.0/26 group 232.1.2.0/26"
+verify 0 "mroute from a1 group 225.0.0.0/8 to a2"
+verify 0 "mgroup from future0 group 225.1.2.3"
+
+print "Check daemon replies to IPC commands ..."
+verify 0
+../src/smcrouted -f "$conf" -n -N -P "/tmp/$NM/pid" -l debug -u "$sock" &
 sleep 1
 
-# B1: source and group of different address families
-../src/smcroutectl -u "/tmp/$NM/sock" add a1 10.0.0.9 ff2e::42 a2 && FAIL "Mixed-family add was accepted"
+ctl()
+{
+	timeout 5 ../src/smcroutectl -pu "$sock" "$@"
+}
 
-# B2: a /8 range is 16M groups, one kernel call each
-../src/smcroutectl -u "/tmp/$NM/sock" join a1 225.1.0.0/8 && FAIL "Wide group range was accepted"
+rejected()
+{
+	message=$1
+	shift
+	rc=0
+	ctl "$@" > "/tmp/$NM/reply" 2>&1 || rc=$?
+	[ "$rc" -eq 1 ] || FAIL "Expected rejection, got $rc for $*"
+	grep -Fq "$message" "/tmp/$NM/reply" || FAIL "Wrong diagnostic for $*: $(cat "/tmp/$NM/reply")"
+}
 
-# B2: the product of source and group ranges is capped too
-../src/smcroutectl -u "/tmp/$NM/sock" join a1 10.0.0.0/24 225.1.2.0/24 && FAIL "Wide (source,group) range was accepted"
+rejected "address family" add a1 10.0.0.9 ff2e::42 a2
+rejected "address family" join a1 2001:db8::9 232.1.2.3
+rejected "too wide" join a1 225.0.0.0/19
+rejected "too wide" join a1 10.0.0.0/25 232.1.2.0/26
+rejected "outbound" add a1 232.1.2.3 a2 lo
+ctl show > "/tmp/$NM/routes" || FAIL "Cannot read routes"
+if grep -Fq '232.1.2.3' "/tmp/$NM/routes"; then
+	FAIL "Rejected command installed a route"
+fi
+ctl join a1 225.1.2.3 || FAIL "Valid join failed"
+ctl leave a1 225.1.2.3 || FAIL "Valid leave failed"
 
-print "Phase 3: Daemon still answers IPC ..."
-../src/smcroutectl -u "/tmp/$NM/sock" show || FAIL "Daemon no longer answers"
-
-print "Phase 4: Batch mode survives a NUL byte ..."
-printf '\0\n' | timeout 10 ../src/smcroutectl -b -u "/tmp/$NM/sock"
-[ $? -eq 0 ] || FAIL "smcroutectl -b failed on NUL byte"
-
-kill "$(cat "/tmp/$NM/pid")" 2>/dev/null
+print "Check that batch mode continues on the next line ..."
+printf '\0\nversion\n' | ../src/smcroutectl -b > "/tmp/$NM/version" || FAIL "Batch command failed"
+grep -q 'SMCRoute v' "/tmp/$NM/version" || FAIL "Batch skipped version"
 
 OK
