@@ -59,6 +59,23 @@ mroute from nosuch0 group 225.3.2.1 to fz1 nosuch1
 include /etc/smcroute.d/*.conf
 """,
     "continuation": "mroute from fz0 \\\n  group 225.1.2.3 \\\n  to fz1 # trailing\n",
+    # B1: source and group of different families aborted the daemon (#229)
+    "regress-b1-mixed-family": """\
+mroute from fz0 source 10.0.0.9 group ff2e::42 to fz1
+mroute from fz0 source fc00::1 group 225.1.2.3 to fz1
+mgroup from fz0 source 10.0.0.9 group ff2e::1
+mgroup from nosuch0 source fc00::1 group 225.1.2.3
+""",
+    # B2, B3: a wide range joined group by group for minutes, and the
+    # count shifted an int by up to 128 bits (#228)
+    "regress-b2-b3-wide-range": """\
+mgroup from fz0 group 225.0.0.0/4
+mgroup from fz0 source 10.0.0.0/8 group 225.1.0.0/16
+mgroup from fz1 group ff2e::/64
+mgroup from fz1 group ff2e::/97
+mgroup from fz1 source fc00::/96 group ff3e::/120
+mroute from fz0 group ff2e::/96 to fz1
+""",
 }
 
 
@@ -81,6 +98,10 @@ IPC = {
     "show-detail": ipc("S", "groups"),
     "show-json": ipc("J", "interfaces"),
     "show-pending": ipc("S", "pending"),
+    "regress-b1-mixed-family": ipc("a", "fz1", "10.0.0.9", "ff2e::42", "fz2")
+        + ipc("j", "fz1", "fc00::1", "225.1.2.3"),
+    "regress-b2-b3-wide-range": ipc("j", "fz1", "225.0.0.0/4") + ipc("j", "fz1", "ff2e::/64")
+        + ipc("j", "fz1", "ff2e::/97") + ipc("l", "fz1", "ff2e::/64"),
     "batch": ipc("j", "fz1", "225.9.9.9") + ipc("a", "fz1", "225.9.9.9", "fz2") + ipc("J", "routes"),
 }
 

@@ -93,7 +93,10 @@ let
         nix build .#analysis-valgrind         make check under valgrind, in a VM
         nix build .#fuzz                      libFuzzer harnesses; ./result/bin/run-fuzzers
         nix build .#fuzz-run                  bounded fuzz run in the sandbox
-        nix flake check                       nix lint + builds + fuzz replay
+        nix run .#fuzz-deep -- DIR            long fuzz run (FUZZ_TIME, default 4 h), resumable
+        nix run .#fuzz-merge -- DIR           minimize the corpora of that run
+        nix run .#fuzz-cov -- DIR [OUT]       llvm coverage of that run's corpora
+        nix flake check                       nix lint + builds + fuzz replay + selftest
       HELP
     '';
   };

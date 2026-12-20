@@ -8,6 +8,7 @@
 
 FUZZ_SRC ?= ../nix/analysis/fuzz
 FUZZ_OUT ?= fuzz-out
+NM ?= nm
 
 FUZZ_CC = $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(smcrouted_CPPFLAGS) \
 	$(CPPFLAGS) $(smcrouted_CFLAGS) $(CFLAGS) -I$(FUZZ_SRC) -I$(srcdir) \
@@ -37,8 +38,9 @@ FUZZERS = fuzz_conf fuzz_ipc fuzz_packet fuzz_netlink
 FUZZ_BINS = $(addprefix $(FUZZ_OUT)/bin/,$(FUZZERS))
 REPLAY_BINS = $(addprefix $(FUZZ_OUT)/bin/replay_,$(patsubst fuzz_%,%,$(FUZZERS)))
 
-.PHONY: fuzz-all
-fuzz-all: $(FUZZ_BINS) $(REPLAY_BINS)
+.PHONY: fuzz-all replay-all
+fuzz-all: $(FUZZ_BINS) $(REPLAY_BINS) $(FUZZ_OUT)/bin/selftest_conf
+replay-all: $(REPLAY_BINS)
 
 $(FUZZ_OUT)/obj/%.o: $(FUZZ_SRC)/%.c $(FUZZ_SRC)/fuzz_common.h
 	@mkdir -p $(@D)
@@ -47,6 +49,29 @@ $(FUZZ_OUT)/obj/%.o: $(FUZZ_SRC)/%.c $(FUZZ_SRC)/fuzz_common.h
 $(FUZZ_OUT)/obj/daemon_main.o: $(srcdir)/smcrouted.c
 	@mkdir -p $(@D)
 	$(FUZZ_CC) -Dmain=smcrouted_main -c -o $@ $<
+
+# fuzz_conf with the planted bug of the fuzz-selftest canary
+$(FUZZ_OUT)/obj/selftest_conf.o: $(FUZZ_SRC)/fuzz_conf.c $(FUZZ_SRC)/fuzz_common.h
+	@mkdir -p $(@D)
+	$(FUZZ_CC) -DFUZZ_SELFTEST -c -o $@ $<
+
+$(FUZZ_OUT)/bin/selftest_conf: $(FUZZ_OUT)/obj/selftest_conf.o $(FUZZ_COMMON) $(FUZZ_DAEMON) $(smcrouted_DEPENDENCIES)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) $(FUZZ_LDFLAGS) -fsanitize=fuzzer -o $@ \
+	  $< $(FUZZ_COMMON) $(FUZZ_DAEMON) $(smcrouted_LDADD)
+
+# Which daemon objects carry the instrumentation: coverage for libFuzzer,
+# ASan checks. The selftest fails on an object without coverage.
+.PHONY: fuzz-instrumented
+fuzz-instrumented: $(FUZZ_DAEMON)
+	@mkdir -p $(FUZZ_OUT)
+	@for o in $(FUZZ_DAEMON); do \
+	  syms=$$($(NM) -u $$o); \
+	  cov=no; asan=no; \
+	  case "$$syms" in *__sanitizer_cov*) cov=yes ;; esac; \
+	  case "$$syms" in *__asan_*) asan=yes ;; esac; \
+	  printf '%s cov=%s asan=%s\n' $$o $$cov $$asan; \
+	done > $(FUZZ_OUT)/instrumented.txt
 
 # fuzz_packet delivers its packets through kern_recv().
 fuzz_packet_LDFLAGS = -Wl,--wrap=kern_recv

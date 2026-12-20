@@ -47,7 +47,10 @@ Build with `nix build .#<name>`.
 | `vm-test` | The test suite's logs from a VM run; always builds |
 | `compile-db` | Configured tree with `compile_commands.json` |
 | `fuzz` | Harnesses, seeds and `bin/run-fuzzers` |
-| `fuzz-run` | 60 s per harness in the sandbox; crashes and hangs with stacks |
+| `fuzz-run` | 60 s per harness in the sandbox; crashes and hangs, one stack per distinct bug |
+| `fuzz-deep` | `nix run`: a long run outside the sandbox, resumable |
+| `fuzz-merge` | `nix run`: minimize the corpora of a run |
+| `fuzz-cov` | llvm source coverage over the seeds; `nix run` it on a run's corpora |
 | `smc-*` | The dev shell's commands |
 
 ## Analysis
@@ -89,6 +92,7 @@ Fuzzing is described in `analysis/fuzz/README.md`:
 
     nix build .#fuzz
     FUZZ_TIME=600 FUZZ_FORK=8 ./result/bin/run-fuzzers
+    nix run .#fuzz-deep -- ~/fuzz-work
 
 ## Checks
 
@@ -99,7 +103,10 @@ Fuzzing is described in `analysis/fuzz/README.md`:
   `no-proxy`, `no-libcap`: every configuration compiles
 - `container-smoke`: the image's binaries start and parse its config
 - `vm-test`: the test suite passes
-- `fuzz-replay`: every seed runs clean through every harness
+- `fuzz-replay`: every seed runs clean through every harness, among
+  them the inputs of the bugs fuzzing found before
+- `fuzz-selftest`: every daemon object is instrumented, and libFuzzer
+  with ASan finds a bug planted in `fuzz_conf`
 - `triage-tests`, `borrir-selftest`: the analysis tooling's own tests
 
 The VM targets want KVM; without it they run, slowly.

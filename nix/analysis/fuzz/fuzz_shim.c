@@ -7,7 +7,10 @@
  * objects lands here instead of in libc:
  *
  *   socket            any socket is a local datagram socket: a real fd that
- *                     can be closed and polled, connected to nothing
+ *                     can be closed and polled, connected to nothing; fds
+ *                     from FUZZ_MAX_FD up fail with EMFILE, as under the
+ *                     usual ulimit -n of 1024, so that a wide join range
+ *                     stops where it would on a host
  *   setsockopt,       succeed: MRT_INIT, MRT_ADD_VIF, MRT_ADD_MFC and the
  *   setsourcefilter   group joins all "work"
  *   sendto            packets are dropped, reported as sent
@@ -46,12 +49,23 @@ int __real_socket(int domain, int type, int protocol);
 FILE *__real_fopen(const char *path, const char *mode);
 int __real_sigaction(int signo, const struct sigaction *act, struct sigaction *old);
 
+#define FUZZ_MAX_FD 1024
+
 int __wrap_socket(int domain, int type, int protocol)
 {
+	int sd;
+
 	(void)domain;
 	(void)protocol;
 
-	return __real_socket(AF_UNIX, SOCK_DGRAM | (type & (SOCK_CLOEXEC | SOCK_NONBLOCK)), 0);
+	sd = __real_socket(AF_UNIX, SOCK_DGRAM | (type & (SOCK_CLOEXEC | SOCK_NONBLOCK)), 0);
+	if (sd >= FUZZ_MAX_FD) {
+		close(sd);
+		errno = EMFILE;
+		return -1;
+	}
+
+	return sd;
 }
 
 int __wrap_setsockopt(int sd, int level, int opt, const void *val, socklen_t len)

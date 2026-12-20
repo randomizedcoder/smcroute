@@ -11,7 +11,9 @@ of tree, from this directory, against the daemon's own objects.
 | `fuzz_netlink` | one rtnetlink datagram                 | `nl_cb()`                                  | `ifevent_nl.c` message and attribute walk |
 
 `fuzz_packet.c` documents its framing; `gen_seeds.py` writes a valid seed
-for each message type.
+for each message type, and the `regress-*` seeds are the inputs of bugs
+found before (B1 to B3 in `doc/analysis-findings.md`), so that
+`fuzz-replay` catches their return.
 
 ## How the daemon runs without root
 
@@ -29,6 +31,10 @@ Consequences worth knowing when reading a crash:
 
 - Kernel failure paths (a join the kernel refuses, a full VIF table) are
   not reached.
+- Sockets past fd 1024 fail with `EMFILE`, as under the usual `ulimit -n`.
+  Without that limit a join range of 65536 groups opens about 3300
+  sockets, and `alloc_mc_sock()` walks that list once per group, which
+  takes long enough to be reported as a hang.
 - Nothing ages: timer callbacks (`sweep`, `cache_flush`, queries) never run.
 - `include` matches no file.
 - Static functions are reached by compiling the daemon source into the
@@ -45,6 +51,37 @@ Consequences worth knowing when reading a crash:
 
     nix build .#fuzz-run          # 60 s per harness, in the sandbox
     cat result/summary.txt
+
+`run-fuzzers.sh` is the one runner; its header lists the `FUZZ_*`
+settings. After the run it reproduces each crash and hang input and keeps
+one per signature: the sanitizer `SUMMARY` line plus the first frame in
+`src/` or `lib/`. `distinct.txt` lists them, marked `known` when
+`known-findings.txt` has a line the signature contains and `NEW`
+otherwise.
+
+### Long runs
+
+    nix run .#fuzz-deep -- ~/fuzz-work       # 4 h, 3 forks per harness
+    cat ~/fuzz-work/progress.txt              # refreshed every 10 min
+    nix run .#fuzz-merge -- ~/fuzz-work       # shrink the corpora
+    nix run .#fuzz-cov -- ~/fuzz-work ~/fuzz-cov
+
+`fuzz-deep` runs every harness at once, at nice 10. `FUZZ_TIME`,
+`FUZZ_FORK`, `FUZZ_NICE`, `FUZZ_PROGRESS` and `FUZZ_HARNESSES` change it.
+A second run on the same directory starts from the corpus the first left.
+
+`fuzz-cov` replays the seeds, and each corpus in the directory, through a
+build with llvm source coverage instead of the sanitizers. It writes
+`report.txt` (per file), `uncovered-functions.txt`, `smcroute.lcov` and
+`html/`. `nix build .#fuzz-cov` does the same for the seeds alone.
+
+### Checks
+
+`nix flake check` runs `fuzz-replay`, the seeds through the `replay_*`
+binaries, and `fuzz-selftest`. The selftest fails if a daemon object was
+compiled without libFuzzer's coverage, or if `selftest_conf` (`fuzz_conf`
+with `-DFUZZ_SELFTEST`) does not find its planted heap overread from the
+seeds within 300 s.
 
 One harness by hand, on a crash input:
 

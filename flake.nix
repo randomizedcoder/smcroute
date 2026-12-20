@@ -15,6 +15,8 @@
 # Run the analysis (nix/README.md lists every target):
 #   nix build .#analysis-max && cat result/summary.txt
 #   nix build .#fuzz && FUZZ_TIME=300 ./result/bin/run-fuzzers
+#   nix run .#fuzz-deep -- ~/fuzz-work    # 4 h, every harness, resumable
+#   nix run .#fuzz-cov -- ~/fuzz-work     # coverage of that run's corpus
 #
 # NOTE: flakes only see git-tracked files. After adding or editing files
 # under nix/, `git add` them before `nix build` / `nix develop`.
@@ -150,6 +152,8 @@
           # Fuzzing.
           fuzz = analysis.fuzzers; # harnesses + corpora + run-fuzzers
           inherit (analysis) fuzz-run; # bounded sandboxed run, collect crashes
+          inherit (analysis) fuzz-deep fuzz-merge; # long runs outside the sandbox
+          inherit (analysis) fuzz-cov; # llvm source coverage, of seeds or a run
         }
         // shellCommands.packages;
 
@@ -166,7 +170,12 @@
             ;
           container-smoke = container.smoke;
           vm-test = vmTests.check;
-          inherit (analysis) fuzz-replay triage-tests borrir-selftest;
+          inherit (analysis)
+            fuzz-replay
+            fuzz-selftest
+            triage-tests
+            borrir-selftest
+            ;
         };
 
         devShells.default = devshell;

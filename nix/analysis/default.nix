@@ -185,5 +185,13 @@ in
   inherit (dynamicTargets) sanitizers valgrind;
   borrir = borrirTargets.report;
   borrir-selftest = borrirTargets.selftest;
-  inherit (fuzzTargets) fuzzers fuzz-run fuzz-replay;
+  inherit (fuzzTargets)
+    fuzzers
+    fuzz-run
+    fuzz-deep
+    fuzz-merge
+    fuzz-cov
+    fuzz-replay
+    fuzz-selftest
+    ;
 }

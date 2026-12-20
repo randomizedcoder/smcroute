@@ -1,0 +1,8 @@
+# Fuzz findings already triaged. run-fuzzers marks a distinct crash
+# "known" when its signature (the sanitizer SUMMARY line, addresses and
+# columns removed, plus the first frame in src/ or lib/) contains one of
+# these lines; everything else is reported NEW.
+#
+# B1-B3 (doc/analysis-findings.md) are fixed upstream (#228, #229) and
+# their inputs are fuzz seeds now (gen_seeds.py, "regress-*"), so a
+# return of either shows up NEW and fails checks.fuzz-replay.
