@@ -12,10 +12,9 @@ Per file:
 Line tables map each diagnostic back to the C source. Writes:
   report.txt     file:line:col: severity: message (in fn) [code]   (triage reads this)
   detail.txt     the same findings with borrIR's secondary locations
+  review.txt     the findings postfilter.py did not classify -- the queue
+  fp.txt, fpcount.txt   findings classified as known-FP shapes, with reasons
   by-check.txt, count.txt, coverage.txt, failed.txt
-
-Nothing is filtered: the tree is small enough to adjudicate every finding
-by hand, and a filter is only worth writing once that has been done.
 """
 
 import json
@@ -28,6 +27,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 import ownership
+import postfilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PASSES = "-passes=inferattrs,function(sroa,mem2reg),cgscc(function-attrs)"
@@ -145,8 +145,9 @@ def check_unit(unit, rules):
         src = where(d["span"]["line"]) or (rel, 0, 0)
         extra = [(where(s["span"]["line"]), s["message"], s["span"]["text"].strip())
                  for s in d["secondary"]]
+        reason = postfilter.classify(d, text.split("\n"), rules)
         out.append((src, d["severity"], d["code"], (d["function"] or "").lstrip("@"),
-                    d["message"], d["span"].get("text", "").strip(), extra))
+                    d["message"], d["span"].get("text", "").strip(), extra, reason))
     return out, res["functions_checked"]
 
 
@@ -165,11 +166,11 @@ def write(outdir, units, rules):
                 failed.append(f"{u[0]}: {err}")
                 continue
             functions += res[1]
-            for (f, line, col), sev, code, fn, msg, ir, extra in res[0]:
+            for (f, line, col), sev, code, fn, msg, ir, extra, reason in res[0]:
                 key = f"{f}:{line}:{col}: {sev}: {msg} (in {fn}) [{code}]"
                 body = f"    {ir}\n" + "".join(
                     f"    {'%s:%d' % s[:2] if s else '?'}: {m}\n        {t}\n" for s, m, t in extra)
-                found.setdefault(key, (code, body))
+                found.setdefault(key, (code, body, reason))
 
     def emit(name, lines):
         with open(os.path.join(outdir, name), "w") as fh:
@@ -177,12 +178,18 @@ def write(outdir, units, rules):
 
     keys = sorted(found)
     emit("report.txt", keys)
+    emit("review.txt", [k for k in keys if not found[k][2]])
+    emit("fp.txt", [f"{k} [fp: {found[k][2]}]" for k in keys if found[k][2]])
+    emit("fpcount.txt", [f"{n:6} {r}" for r, n in sorted(
+        Counter(found[k][2] for k in keys if found[k][2]).items(), key=lambda x: -x[1])])
     emit("detail.txt", [f"{k}\n{found[k][1]}" for k in sorted(keys, key=lambda k: (found[k][0], k))])
     emit("by-check.txt", [f"{n:6} {c}" for c, n in sorted(Counter(found[k][0] for k in keys).items())])
     emit("count.txt", [str(len(keys))])
     emit("failed.txt", failed)
     emit("coverage.txt", [f"  files={len(units)} checked={len(units) - len(failed)} "
-                          f"failed={len(failed)} functions={functions} findings={len(keys)}"])
+                          f"failed={len(failed)} functions={functions}",
+                          f"  findings={len(keys)} review={sum(1 for k in keys if not found[k][2])} "
+                          f"fp-classified={sum(1 for k in keys if found[k][2])}"])
     for n in ("coverage.txt", "by-check.txt"):
         print(open(os.path.join(outdir, n)).read(), end="")
     if units and len(failed) == len(units):

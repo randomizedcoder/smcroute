@@ -5,13 +5,17 @@
 # at a time.
 #
 #   report    every .c in the compilation database under the analysis roots
-#   selftest  borrir/fixtures: each function's codes must match expected.json
+#   selftest  borrir/fixtures: each function's codes must match expected.json,
+#             and the postfilter must classify fp_cases.c as fp_expected.json
 #
 # borrIR knows malloc/free; borrir/ownership.json teaches it the rest of what
 # the tree allocates with (calloc, strdup, realloc, fparseln) and which
 # calls only borrow their arguments (logging, string and socket functions).
-# The report is unfiltered. Part of the `max` aggregate only: the aliasing
-# codes (E0003/E0004/E0006) are mostly noise on C.
+# borrir/postfilter.py (ported from FRR) then classifies the finding shapes
+# known to be false positives on C: report.txt keeps everything, review.txt
+# is the unclassified queue, fp.txt lists the classified with reasons.
+# Part of the `max` aggregate only: the aliasing codes (E0003/E0004/E0006)
+# are mostly noise on C.
 {
   ctx,
   compileDb,
@@ -56,9 +60,14 @@ in
   '';
 
   selftest = mkRun "borrir-selftest" ''
-    cp ${driver}/fixtures/ownership_cases.c .
+    cp ${driver}/fixtures/ownership_cases.c ${driver}/fixtures/fp_cases.c .
+    mkdir -p $out/fp
     python3 ${driver}/check.py --files $out ownership_cases.c
     python3 ${driver}/selftest.py ${driver}/fixtures/expected.json $out/report.txt | tee $out/result.txt
-    [ "''${PIPESTATUS[0]}" -eq 0 ]
+    r1=''${PIPESTATUS[0]}
+    python3 ${driver}/check.py --files $out/fp fp_cases.c
+    python3 ${driver}/selftest_fp.py ${driver}/fixtures/fp_expected.json $out/fp | tee -a $out/result.txt
+    r2=''${PIPESTATUS[0]}
+    [ "$r1" -eq 0 ] && [ "$r2" -eq 0 ]
   '';
 }

@@ -68,7 +68,7 @@ Reports cover `src/` and `lib/`. Each target writes `report.txt` and
 | `analysis-semgrep` | Rules in `analysis/semgrep-rules.yaml`, self-tested |
 | `analysis-shellcheck` | The test scripts and init script |
 | `analysis-hardening` | checksec and ELF mitigations of the built binaries |
-| `analysis-borrir` | LLVM-IR borrow checker, with ownership rules for libc and SMCRoute |
+| `analysis-borrir` | LLVM-IR borrow checker, with ownership rules for libc and SMCRoute; `review.txt` is what its false-positive filter left |
 | `analysis-sanitizers` | `make check` under ASan + UBSan + LSan, in a VM |
 | `analysis-valgrind` | `make check` under memcheck, in a VM |
 
