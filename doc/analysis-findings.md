@@ -11,6 +11,23 @@ Reproduce everything with:
     nix build .#analysis-valgrind     # make check under memcheck
     nix build .#fuzz-run              # 60 s per fuzz harness
 
+## Status upstream
+
+Updated against troglobit/smcroute `master` at b619a76.
+
+| ID | Status |
+|----|--------|
+| B1 | Fixed, troglobit/smcroute#229 |
+| B2, B3, B5 | Fixed, troglobit/smcroute#228. Joins are limited to 65536 source and group combinations per interface |
+| B4 | Fixed, troglobit/smcroute#231 |
+| B9 | Fixed by #228 and #229, `-F` now rejects these files |
+| B14 | Open, troglobit/smcroute#233 |
+| B6 to B8, B10 to B13 | Open, not yet offered |
+
+Also merged from the same work: troglobit/smcroute#230 (IPC replies
+for rejected commands, no partial routes) and troglobit/smcroute#232
+(truncated and jumbo IGMP/MLD datagrams).
+
 ## Summary
 
 - Four bugs reproduced on the built binaries: a daemon abort, a daemon
@@ -48,12 +65,13 @@ Reproduce everything with:
 Severity assumes the documented trust model: only root (or the socket's
 group) can feed the config parser and IPC.
 
-| ID | Where | Found by | What | Severity |
-|----|-------|----------|------|----------|
-| B1 | `src/conf.c:281-297`, `src/inet.c:106` | fuzz_conf | An `mroute` whose source and group differ in address family aborts the daemon | Medium |
-| B2 | `src/mcgroup.c:360-376` | fuzz_conf, fuzz_ipc | An `mgroup` with a short prefix joins every group in the range, one at a time; the daemon stops responding, also to SIGTERM | Medium |
-| B3 | `src/inet.c:300` | UBSan, clang-analyzer | `1 << (max_len - len)` shifts an `int` by up to 128 bits for IPv6 prefixes of /96 or shorter | Low |
-| B4 | `src/smcroutectl.c:488` | gcc -fanalyzer | `smcroutectl -b` dereferences NULL on an input line that starts with a NUL byte | Low |
+| ID | Where | Found by | What | Severity | Status |
+|----|-------|----------|------|----------|--------|
+| B1 | `src/conf.c:281-297`, `src/inet.c:106` | fuzz_conf | An `mroute` whose source and group differ in address family aborts the daemon | Medium | Fixed #229 |
+| B2 | `src/mcgroup.c:360-376` | fuzz_conf, fuzz_ipc | An `mgroup` with a short prefix joins every group in the range, one at a time; the daemon stops responding, also to SIGTERM | Medium | Fixed #228 |
+| B3 | `src/inet.c:300` | UBSan, clang-analyzer | `1 << (max_len - len)` shifts an `int` by up to 128 bits for IPv6 prefixes of /96 or shorter | Low | Fixed #228 |
+| B4 | `src/smcroutectl.c:488` | gcc -fanalyzer | `smcroutectl -b` dereferences NULL on an input line that starts with a NUL byte | Low | Fixed #231 |
+| B14 | `src/mcgroup.c:364` | reading, near a borrIR E0007 | A `join` that fails stays in `show groups`; a retry is refused as already joined | Low | PR #233 |
 
 ### B1: mixed-family mroute aborts the daemon
 
@@ -105,15 +123,30 @@ size in 64 bits and reject what exceeds the limit.
 `chomp()` returns NULL for an empty string and `batch()` uses the result
 unchecked. Fix: `if (!ptr || ptr[0] == '#') continue;`.
 
+### B14: a failed join stays registered
+
+    smcroutectl join nosuch 225.1.2.3   # Unknown or malformed IPC message 'j'
+    smcroutectl join nosuch 225.1.2.3   # Already joined (*,225.1.2.3) on nosuch
+
+`mcgroup_action()` adds the join to `conf_list` before matching
+interfaces, and keeps it when nothing matched or the kernel refused
+every membership. A wildcard join made before its interface exists
+cannot be redone once it appears, and a reload skips it. Since #230 the
+"unknown interface" debug message no longer reaches the IPC reply, hence
+the generic one. Present since 2017-2019.
+
+Found by reading the code around borrIR's E0007 in `mcgroup_action()`,
+itself a false positive.
+
 ## Likely and latent issues
 
 | ID | Where | Found by | What | Suggested action |
 |----|-------|----------|------|------------------|
-| B5 | `src/inet.c:116` | gcc -fanalyzer | Stack write out of bounds for IPv6 with `len == 0`: `pos` wraps after four iterations. Only the `assert` two lines up prevents it, so it is live under `-DNDEBUG` | Fix with B1 |
-| B6 | `src/mroute.c:1189,1196,1246,1250` | cppcheck, gcc `-Wformat=` | `%u` given a `short` | Use `%d` |
+| B5 | `src/inet.c:116` | gcc -fanalyzer | Stack write out of bounds for IPv6 with `len == 0`: `pos` wraps after four iterations. Only the `assert` two lines up prevents it, so it is live under `-DNDEBUG` | Fixed #228: `inet_netaddr()` returns an error |
+| B6 | `src/mroute.c:1201,1208,1258,1262` | cppcheck, gcc `-Wformat=` | `%u` given a `short` | Use `%d` |
 | B7 | `src/ifevent_nl.c`, `src/kern.c` | `.#smcroute-static` | Does not build against musl: `<linux/in6.h>` clashes with `<netinet/in.h>`, and musl lacks `setsourcefilter()` | Decide whether musl is supported |
 | B8 | `src/kern.c:234` | valgrind | `setsourcefilter()` passes uninitialised bytes to the kernel | Probably padding in `inet_addr_t`; zero it and re-run |
-| B9 | `smcrouted -F` | manual | The config check accepts the B1, B2 and B3 files without a word | Run the same validation in verify mode |
+| B9 | `smcrouted -F` | manual | The config check accepted the B1, B2 and B3 files without a word | Fixed #228, #229 |
 | B10 | `src/iface.c:388` | cppcheck | `iface_iterator(0)` after the end dereferences NULL | Return NULL when `iface` is NULL |
 | B11 | `src/log.c:60-80` | reading | The comment says `LOG_ERR` exits; it does not. In verify mode `syslog()` sends the previous message | Fix comment; skip `syslog()` when verifying |
 | B12 | `src/ipc.c:142`, `src/timer.c:182` | clang-tidy `android-cloexec-*` | `accept()` and `pipe()` without close-on-exec: an `exec` script started meanwhile inherits the client connection and the timer pipe, as root. Three short-lived `fopen()`/`open()` calls are flagged too | `accept4()`, `pipe2()`, mode `"e"` |
@@ -155,6 +188,14 @@ Each is one decision, not one fix per line.
 | E0007 | 3 | Leak at return | False positive: ownership moves to a TAILQ, which the checker cannot see |
 | E0002, E0005 | 0 | Use after free, dangling stack pointer | None |
 
+Since this run the report goes through a postfilter, ported from the
+FRR flake, that sorts out the known shapes. At b619a76 it sorts 23 of
+the 26: 11 constant strings into read-only sinks, 8 borrows of an
+aggregate field, 3 leaks where every path frees, links or NULL-checks
+the allocation, and 1 `memmove()`. `review.txt` keeps 3, all in
+`send_raw()` (`kern.c:384-413`), where the header and payload are
+separate, bounds-checked parts of one buffer: false positives.
+
 The self-test (`checks.borrir-selftest`, 14 cases) shows it does catch
 use-after-free, double free, leaks and stack escapes with the ownership
 rules in `nix/analysis/borrir/ownership.json`. Its value here is as a
@@ -184,16 +225,17 @@ Both binaries: PIE, full RELRO, stack protector, NX, FORTIFY. Missing:
 - Coccinelle's use-after-free rule should skip `*_FOREACH_SAFE`.
 - Semgrep parses 16 files only partly (macro-heavy code); its coverage
   line says so in every report.
-- Teach borrIR's ownership rules that `TAILQ_INSERT_*` takes ownership.
-- After B2 is fixed, add the B1 to B3 inputs as fuzz seeds so
+- ~~Teach borrIR that `TAILQ_INSERT_*` takes ownership~~: the
+  postfilter refutes these leaks by following the allocation.
+- B2 is fixed: add the B1 to B3 inputs as fuzz seeds so
   `checks.fuzz-replay` guards them, and fuzz for longer than 60 s.
 - aarch64-linux evaluates but has not been built.
 
 ## Next steps to choose from
 
-1. Fix B1 to B5 in one small series with tests (`test/` has the harness
-   for config and IPC cases). Offer upstream.
-2. Then B6, B9 to B13: each a few lines.
+1. ~~Fix B1 to B5 with tests and offer upstream~~: merged as #228 to
+   #232. B14 is #233.
+2. Then B6, B10 to B13: each a few lines.
 3. Decide on C1 (`const` sweep) as a separate, mechanical change.
 4. Decide whether musl (B7) and strict-alignment targets (C4) are goals.
 5. Wire `nix flake check` into CI; later add `analysis-max` with a
