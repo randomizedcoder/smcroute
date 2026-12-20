@@ -1,0 +1,10 @@
+[
+  {"description": "libc string duplicators", "match": "strn?dup", "returns": "alloc", "borrows": "all"},
+  {"description": "calloc is malloc", "match": "calloc", "returns": "alloc"},
+  {"description": "realloc frees the old pointer", "match": "realloc", "returns": "alloc", "frees": 0},
+  {"description": "fparseln returns a malloc'd line (lib/fparseln.c)", "match": "fparseln", "returns": "alloc", "borrows": "all"},
+
+  {"description": "logging keeps nothing", "match": "smclog|syslog|vsyslog|warnx?|v?s?n?printf|v?fprintf|v?dprintf", "borrows": "all"},
+  {"description": "string readers keep nothing", "match": "strl?n?cpy|strl?n?cat|strn?cmp|strn?casecmp|strlen|strn?chr|strrchr|strstr|strtok_r|strsep|strto[a-z]+|ato[il]|inet_pton|inet_ntop|if_nametoindex|memcpy|memcmp|memset|memmove", "borrows": "all"},
+  {"description": "I/O on a buffer keeps nothing", "match": "read|write|send|sendto|recv|recvfrom|setsockopt|getsockopt|ioctl|bind|connect|stat|access|unlink|chown|fopen|open", "borrows": "all"}
+]

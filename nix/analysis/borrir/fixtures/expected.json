@@ -1,0 +1,16 @@
+[
+  {"description": "malloc, read after free", "function": "m_use_after_free", "expected": ["E0002"]},
+  {"description": "malloc, free twice", "function": "m_double_free", "expected": ["E0002"]},
+  {"description": "malloc leaks on the error return", "function": "m_leak", "expected": ["E0007"]},
+  {"description": "malloc, write, free", "function": "m_safe", "expected": []},
+  {"description": "calloc leaks on the error return", "function": "c_leak", "expected": ["E0007"]},
+  {"description": "calloc linked into a global list", "function": "c_handoff", "expected": []},
+  {"description": "calloc, field read after free", "function": "c_use_after_free", "expected": ["E0002"]},
+  {"description": "strdup returning NULL owns nothing", "function": "s_null_owns_nothing", "expected": []},
+  {"description": "strdup only passed to smclog leaks", "function": "s_logged_leak", "expected": ["E0007"]},
+  {"description": "strdup stored into the caller's struct", "function": "s_stored", "expected": []},
+  {"description": "old pointer read after realloc", "function": "r_old_pointer", "expected": ["E0002"]},
+  {"description": "fparseln line leaks on the error return", "function": "l_leak", "expected": ["E0007"]},
+  {"description": "fparseln line freed on every path", "function": "l_safe", "expected": []},
+  {"description": "address of a local returned", "function": "stack_escape", "expected": ["E0005"]}
+]

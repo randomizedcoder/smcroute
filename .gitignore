@@ -29,3 +29,6 @@ stamp-h1
 *.tar.*
 .dirstamp
 .gdb_history
+result
+result-*
+__pycache__/
