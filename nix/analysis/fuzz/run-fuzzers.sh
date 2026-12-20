@@ -19,8 +19,11 @@
 #   <h>/corpus  <h>/fuzz.log  <h>/crashes/   (raw inputs from libFuzzer)
 #   <h>/distinct/<sig>.input  <h>/distinct/<sig>.txt   one per signature
 # and summary.txt, count.txt (crash and hang inputs), distinct.txt (one
-# line per distinct signature: harness, known|NEW, count, signature),
-# new_count.txt (distinct signatures not in known-findings.txt).
+# line per distinct signature: harness, known|NEW|flaky, count,
+# signature), new_count.txt (distinct signatures not in
+# known-findings.txt).  An input that runs clean on its own, e.g. a
+# timeout on a loaded host, is flaky ("not reproduced: <kind>") and is
+# not counted as new.  slow-unit-* inputs count as hangs.
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 share="$root/share/smcroute-fuzz"
@@ -156,8 +159,14 @@ for name in $harnesses; do
 		n=$((n + 1))
 		[ "$n" -le "$repro_max" ] || break
 		out="$dir/distinct/repro.tmp"
-		TMPDIR="$dir" "$root/bin/fuzz_$name" -runs=1 -timeout="$tmo" "$c" >"$out" 2>&1 || true
-		sig=$(signature "$out")
+		rc=0
+		TMPDIR="$dir" "$root/bin/fuzz_$name" -runs=1 -timeout="$tmo" "$c" >"$out" 2>&1 || rc=$?
+		if [ "$rc" -eq 0 ]; then
+			kind=${c##*/}
+			sig="not reproduced: ${kind%%-*}"
+		else
+			sig=$(signature "$out")
+		fi
 		key=$(printf '%s' "$sig" | cksum | cut -d' ' -f1)
 		count[$key]=$((${count[$key]:-0} + 1))
 		if [ -z "${first[$key]:-}" ]; then
@@ -170,7 +179,9 @@ for name in $harnesses; do
 
 	new=0
 	for key in "${!first[@]}"; do
-		if is_known "${first[$key]}"; then
+		if [ "${first[$key]#not reproduced}" != "${first[$key]}" ]; then
+			state=flaky
+		elif is_known "${first[$key]}"; then
 			state=known
 		else
 			state=NEW
@@ -179,8 +190,8 @@ for name in $harnesses; do
 		printf '%-8s %-5s %5s %s  [%s]\n' "$name" "$state" "${count[$key]}" "${first[$key]}" "$key" >>"$distinct"
 	done
 
-	hangs=$(find "$dir/crashes" -type f -name 'timeout-*' | wc -l)
-	crashes=$(find "$dir/crashes" -type f ! -name 'timeout-*' | wc -l)
+	hangs=$(find "$dir/crashes" -type f \( -name 'timeout-*' -o -name 'slow-unit-*' \) | wc -l)
+	crashes=$(find "$dir/crashes" -type f ! -name 'timeout-*' ! -name 'slow-unit-*' | wc -l)
 	corpus=$(find "$dir/corpus" -type f | wc -l)
 	line=$(status_line "$name")
 	execs=$(echo "$line" | grep -oE '^#[0-9]+' | tr -d '#')

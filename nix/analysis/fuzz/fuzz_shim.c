@@ -21,7 +21,11 @@
  *   glob              matches nothing: `include` cannot reach the host's
  *                     files (/dev/zero, the input itself)
  *   fopen             as libc, but /proc/sys is read-only
- *   syslog            discarded, after smclog() has formatted the message
+ *   syslog, vsyslog   discarded; vsyslog() formats into a scratch buffer
+ *                     first, so the sanitizers still see the arguments.
+ *                     Nothing reaches /dev/log, whose sendto() blocks
+ *                     while journald is busy and turned inputs into
+ *                     timeouts on a loaded host
  *   sigaction,        nothing while an input runs: libFuzzer keeps SIGALRM
  *   timer_*           for its own timeouts (its own sigaction() calls go
  *                     through), and no timer ever fires mid-input
@@ -216,6 +220,14 @@ void __wrap_syslog(int prio, const char *fmt, ...)
 {
 	(void)prio;
 	(void)fmt;
+}
+
+void __wrap_vsyslog(int prio, const char *fmt, va_list ap)
+{
+	static char buf[512];
+
+	(void)prio;
+	vsnprintf(buf, sizeof(buf), fmt, ap);
 }
 
 int __wrap_sigaction(int signo, const struct sigaction *act, struct sigaction *old)

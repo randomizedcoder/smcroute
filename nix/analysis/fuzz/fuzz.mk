@@ -16,7 +16,7 @@ FUZZ_CC = $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(smcrouted_CPPFLAGS) \
 
 # Calls that fuzz_shim.c answers instead of libc and the kernel.
 FUZZ_WRAP = socket setsockopt setsourcefilter sendto ioctl getifaddrs \
-	freeifaddrs if_nametoindex if_indextoname glob fopen syslog sigaction \
+	freeifaddrs if_nametoindex if_indextoname glob fopen syslog vsyslog sigaction \
 	timer_create timer_settime timer_delete
 comma := ,
 FUZZ_LDFLAGS = $(addprefix -Wl$(comma)--wrap=,$(FUZZ_WRAP))
