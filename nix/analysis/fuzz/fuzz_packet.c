@@ -19,31 +19,60 @@
  *               past the packet is an ASan report; otherwise it goes through
  *               the socket handler, as from kern_recv()
  *
- * The handlers are static, so mroute.c is compiled into this file, and
- * kern_recv() is wrapped to deliver the packet.
+ * The handlers are static, so mroute.c is compiled into this file.  The
+ * packet reaches them through a wrapped kern_recv(), or, once the handlers
+ * read with kern_drain(), a wrapped kern_drain(): kern_drain() calls
+ * kern_recv() inside kern.c, where --wrap does not reach.  Both wrappers
+ * drop a packet larger than the buffer, as the real ones do.  A packet
+ * neither wrapper took aborts the run, so a change in how the handlers
+ * read fails fuzz-replay instead of silently fuzzing nothing.
  */
 #include "mroute.c"
 
 #include "igmp.h"
 #include "mld.h"
 
+#include <stdlib.h>			/* abort() */
+
 #include "fuzz_common.h"
 
 static const uint8_t *pkt;
 static size_t         pkt_len;
 static struct kern_rx pkt_rx;
+static int            pkt_taken;	/* a wrapper handed out the packet */
 
 ssize_t __wrap_kern_recv(int sd, void *buf, size_t len, struct kern_rx *rx);
 ssize_t __wrap_kern_recv(int sd, void *buf, size_t len, struct kern_rx *rx)
 {
-	size_t n = pkt_len < len ? pkt_len : len;
-
 	(void)sd;
-	memcpy(buf, pkt, n);
+	pkt_taken = 1;
+	if (pkt_len > len) {
+		errno = EMSGSIZE;
+		return -1;
+	}
+	memcpy(buf, pkt, pkt_len);
 	*rx = pkt_rx;
 
-	return (ssize_t)n;
+	return (ssize_t)pkt_len;
 }
+
+#ifdef KERN_DRAIN_MAX
+/* One packet per wakeup: the input's sequence is the order of wakeups */
+int __wrap_kern_drain(int sd, void *buf, size_t len, int max, kern_rx_fn *fn);
+int __wrap_kern_drain(int sd, void *buf, size_t len, int max, kern_rx_fn *fn)
+{
+	struct kern_rx rx = pkt_rx;
+
+	(void)sd;
+	pkt_taken = 1;
+	if (max < 1 || pkt_len > len)
+		return 0;
+	memcpy(buf, pkt, pkt_len);
+	fn(buf, (int)pkt_len, &rx);
+
+	return 1;
+}
+#endif
 
 static void deliver(uint8_t flags, const uint8_t *data, size_t len)
 {
@@ -66,12 +95,19 @@ static void deliver(uint8_t flags, const uint8_t *data, size_t len)
 		inet_addr6_set(&pkt_rx.src, &src);
 
 	if (!(flags & 0x20)) {
-		pkt     = data;
-		pkt_len = len;
+		pkt       = data;
+		pkt_len   = len;
+		pkt_taken = 0;
 		if (flags & 0x01)
 			handle_nocache6(-1, NULL);
 		else
 			handle_nocache4(-1, NULL);
+		if (!pkt_taken) {
+			fprintf(stderr, "fuzz_packet: handle_nocache%d() read neither "
+				"kern_recv() nor kern_drain(), fix the wrappers\n",
+				flags & 0x01 ? 6 : 4);
+			abort();
+		}
 		return;
 	}
 

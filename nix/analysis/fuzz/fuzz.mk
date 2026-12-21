@@ -73,8 +73,9 @@ fuzz-instrumented: $(FUZZ_DAEMON)
 	  printf '%s cov=%s asan=%s\n' $$o $$cov $$asan; \
 	done > $(FUZZ_OUT)/instrumented.txt
 
-# fuzz_packet delivers its packets through kern_recv().
-fuzz_packet_LDFLAGS = -Wl,--wrap=kern_recv
+# fuzz_packet delivers its packets through kern_recv(), or kern_drain()
+# where the handlers use it; wrapping a symbol nothing calls is harmless.
+fuzz_packet_LDFLAGS = -Wl,--wrap=kern_recv -Wl,--wrap=kern_drain
 
 # libFuzzer binaries
 $(FUZZ_OUT)/bin/fuzz_%: $(FUZZ_OUT)/obj/fuzz_%.o $(FUZZ_COMMON) $(FUZZ_DAEMON) $(smcrouted_DEPENDENCIES)
